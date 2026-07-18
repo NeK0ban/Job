@@ -4,3 +4,33 @@
 2026-07-19 00:02:19 | DEBUG    | system_monitor.core.monitor | pynvml не установлен — мониторинг GPU отключён
 2026-07-19 00:43:20 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
 2026-07-19 00:43:22 | DEBUG    | system_monitor.core.monitor | pynvml инициализирован успешно
+2026-07-19 00:46:06 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:46:08 | DEBUG    | system_monitor.core.monitor | pynvml инициализирован успешно
+2026-07-19 00:47:37 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:47:39 | DEBUG    | system_monitor.core.monitor | pynvml инициализирован успешно
+2026-07-19 00:47:44 | INFO     | system_monitor.gui.main | Главное окно инициализировано
+2026-07-19 00:50:19 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:50:33 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:50:36 | DEBUG    | system_monitor.core.monitor | pynvml инициализирован успешно
+2026-07-19 00:50:40 | INFO     | system_monitor.gui.main | Главное окно инициализировано
+2026-07-19 00:51:21 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:53:24 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:53:24 | DEBUG    | system_monitor.core.monitor | pynvml не установлен — мониторинг GPU отключён
+2026-07-19 00:53:35 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:53:35 | DEBUG    | system_monitor.core.monitor | pynvml не установлен — мониторинг GPU отключён
+2026-07-19 00:54:12 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:54:12 | DEBUG    | system_monitor.core.monitor | pynvml не установлен — мониторинг GPU отключён
+2026-07-19 00:54:30 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:54:30 | DEBUG    | system_monitor.core.monitor | pynvml не установлен — мониторинг GPU отключён
+2026-07-19 00:54:37 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:54:37 | DEBUG    | system_monitor.core.monitor | pynvml не установлен — мониторинг GPU отключён
+2026-07-19 00:54:56 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:54:56 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:54:57 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:54:59 | DEBUG    | system_monitor.core.monitor | pynvml инициализирован успешно
+2026-07-19 00:55:03 | INFO     | system_monitor.gui.main | Главное окно инициализировано
+2026-07-19 00:55:14 | INFO     | system_monitor.gui.main | Приложение закрыто
+2026-07-19 00:55:48 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 00:55:50 | DEBUG    | system_monitor.core.monitor | pynvml инициализирован успешно
+2026-07-19 00:55:55 | INFO     | system_monitor.gui.main | Главное окно инициализировано
+2026-07-19 00:56:02 | INFO     | system_monitor.gui.main | Приложение закрыто

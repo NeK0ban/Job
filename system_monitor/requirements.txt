@@ -11,6 +11,7 @@ pyqtgraph>=0.13.0
 
 # CLI
 rich>=13.0.0
+click>=8.0.0
 
 # Security
 bcrypt>=4.0.0

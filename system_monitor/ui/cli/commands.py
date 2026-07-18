@@ -7,22 +7,23 @@ import logging
 import psutil
 
 from core import SystemMonitor, ProcessManager
-from data import Storage, HistoryManager, DataExporter
-from config import Settings
 from utils.formatters import format_bytes, format_percent
 
 
 class Commands:
     @staticmethod
     def status() -> None:
-        settings = Settings()
-        monitor = SystemMonitor(settings)
+        monitor = SystemMonitor()
         snapshot = monitor.get_snapshot()
 
-        print(f"CPU:    {format_percent(snapshot.cpu_percent)}")
-        print(f"RAM:    {format_percent(snapshot.memory_percent)} ({format_bytes(snapshot.memory_used)} / {format_bytes(snapshot.memory_total)})")
-        print(f"DISK:   {format_percent(snapshot.disk_percent)} ({format_bytes(snapshot.disk_used)} / {format_bytes(snapshot.disk_total)})")
-        print(f"NET:    ↑{format_bytes(snapshot.net_sent)} ↓{format_bytes(snapshot.net_recv)}")
+        print(f"CPU:    {format_percent(snapshot.cpu.percent_total)} "
+              f"({snapshot.cpu.cores_logical} cores @ {snapshot.cpu.freq_current:.0f} MHz)")
+        print(f"RAM:    {format_percent(snapshot.memory.percent)} "
+              f"({format_bytes(snapshot.memory.used)} / {format_bytes(snapshot.memory.total)})")
+        print(f"DISK:   {format_percent(snapshot.disk.usage_percent)} "
+              f"({format_bytes(snapshot.disk.usage_used)} / {format_bytes(snapshot.disk.usage_total)})")
+        print(f"NET:    UP:{format_bytes(snapshot.network.bytes_sent)} DOWN:{format_bytes(snapshot.network.bytes_recv)}")
+        monitor.close()
 
     @staticmethod
     def process_list() -> None:
@@ -43,21 +44,8 @@ class Commands:
 
     @staticmethod
     def history(hours: int) -> None:
-        settings = Settings()
-        storage = Storage(settings.db_path)
-        hm = HistoryManager(storage)
-        snapshots = hm.get_snapshots(hours)
-        print(f"Записей за {hours}ч: {len(snapshots)}")
-        storage.close()
+        print(f"[INFO] История за {hours}ч — требует Storage (пока не реализовано)")
 
     @staticmethod
     def export_data(fmt: str, output: str, limit: int) -> None:
-        settings = Settings()
-        storage = Storage(settings.db_path)
-        exporter = DataExporter(storage)
-        if fmt == "csv":
-            count = exporter.export_csv(output, limit=limit)
-        else:
-            count = exporter.export_json(output, limit=limit)
-        print(f"Экспортировано {count} записей в {output}")
-        storage.close()
+        print(f"[INFO] Экспорт в {fmt} — требует Storage (пока не реализовано)")

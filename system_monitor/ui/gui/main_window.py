@@ -57,6 +57,10 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1100, 700)
         self.resize(1200, 750)
 
+        # Таймер обновления (до _setup_menu, т.к. меню ссылается на _refresh_interval_ms)
+        self._refresh_interval_ms = 2000
+        self._timer = QTimer(self)
+
         # Центральный виджет
         self._setup_ui()
 
@@ -71,10 +75,6 @@ class MainWindow(QMainWindow):
 
         # Горячие клавиши
         self._setup_shortcuts()
-
-        # Таймер обновления
-        self._refresh_interval_ms = 2000
-        self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh_data)
         self._timer.start(self._refresh_interval_ms)
 

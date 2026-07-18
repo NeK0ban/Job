@@ -67,11 +67,11 @@ def load_config(config_path: str | Path | None = None) -> dict:
         sys.exit(1)
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args() -> tuple[argparse.Namespace, list[str]]:
     """Парсит аргументы командной строки.
 
     Returns:
-        Объект Namespace с аргументами.
+        Кортеж (Namespace, remaining_args) — оставшиеся аргументы для click CLI.
     """
     parser = argparse.ArgumentParser(
         prog="system-monitor",
@@ -119,7 +119,8 @@ def parse_args() -> argparse.Namespace:
         help="Уровень логирования (перезаписывает конфиг)",
     )
 
-    return parser.parse_args()
+    args, remaining = parser.parse_known_args()
+    return args, remaining
 
 
 def run_gui(config: dict) -> int:
@@ -148,19 +149,22 @@ def run_gui(config: dict) -> int:
     return app.exec()
 
 
-def run_cli(config: dict) -> int:
+def run_cli(config: dict, args: list[str]) -> int:
     """Запускает консольный интерфейс.
 
     Args:
         config: Словарь конфигурации.
+        args: Оставшиеся аргументы для click CLI.
 
     Returns:
         Код возврата (0 - успех).
     """
     try:
         from ui.cli.cli_main import cli
-        cli()
+        cli(args=args, standalone_mode=False)
         return 0
+    except SystemExit as e:
+        return e.code if isinstance(e.code, int) else 1
     except Exception as e:
         print(f"[ERROR] Ошибка CLI: {e}")
         return 1
@@ -217,7 +221,7 @@ def main() -> int:
     Returns:
         Код возврата (0 - успех, не 0 - ошибка).
     """
-    args = parse_args()
+    args, remaining = parse_args()
     config = load_config(args.config)
 
     log_config = config.get("logging", {})
@@ -237,7 +241,7 @@ def main() -> int:
     if args.status:
         return run_status(config)
     elif args.cli:
-        return run_cli(config)
+        return run_cli(config, remaining)
     else:
         return run_gui(config)
 
