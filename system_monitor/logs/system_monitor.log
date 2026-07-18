@@ -34,3 +34,10 @@
 2026-07-19 00:55:50 | DEBUG    | system_monitor.core.monitor | pynvml инициализирован успешно
 2026-07-19 00:55:55 | INFO     | system_monitor.gui.main | Главное окно инициализировано
 2026-07-19 00:56:02 | INFO     | system_monitor.gui.main | Приложение закрыто
+2026-07-19 01:02:58 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 01:03:01 | INFO     | system_monitor.gui.main | Главное окно инициализировано
+2026-07-19 01:04:15 | INFO     | system_monitor.gui.main | Приложение закрыто
+2026-07-19 01:08:31 | INFO     | system_monitor.main  | Запуск System Monitor v0.1.0
+2026-07-19 01:08:35 | INFO     | system_monitor.gui.main | Главное окно инициализировано
+2026-07-19 01:10:36 | INFO     | system_monitor.gui.process_table | Процесс Happ.exe (PID: 9520) завершён
+2026-07-19 01:11:13 | INFO     | system_monitor.gui.main | Приложение закрыто
