@@ -1,0 +1,50 @@
+app:
+  name: "System Monitor"
+  version: "0.1.0"
+  update_interval: 2  # секунды
+
+monitoring:
+  cpu:
+    warning_threshold: 70.0
+    critical_threshold: 90.0
+  ram:
+    warning_threshold: 70.0
+    critical_threshold: 85.0
+  gpu:
+    warning_threshold: 70.0
+    critical_threshold: 90.0
+  disk:
+    warning_threshold: 75.0
+    critical_threshold: 95.0
+  network:
+    warning_threshold_mbps: 100.0
+    critical_threshold_mbps: 900.0
+
+database:
+  path: "./data/monitoring.db"
+  max_history_days: 30
+  vacuum_interval_hours: 24
+
+logging:
+  level: "DEBUG"
+  file: "./logs/system_monitor.log"
+  max_size_mb: 10
+  backup_count: 5
+  console_output: true
+  color_output: true
+
+security:
+  bcrypt_cost: 12
+  token_expiry_hours: 24
+  max_login_attempts: 3
+  lockout_duration_minutes: 15
+
+gui:
+  theme: "dark"
+  refresh_rate_ms: 2000
+  show_tray_icon: true
+  start_minimized: false
+
+cli:
+  use_rich: true
+  table_style: "rounded"
