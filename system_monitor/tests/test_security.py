@@ -10,13 +10,9 @@ import pytest
 
 
 @pytest.fixture
-def auth_db():
-    db = os.path.join(tempfile.gettempdir(), "test_auth.db")
-    if os.path.exists(db):
-        os.unlink(db)
+def auth_db(tmp_path):
+    db = str(tmp_path / "test_auth.db")
     yield db
-    if os.path.exists(db):
-        os.unlink(db)
 
 
 def test_register_user(auth_db):

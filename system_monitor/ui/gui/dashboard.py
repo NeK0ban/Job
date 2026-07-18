@@ -292,7 +292,9 @@ class Dashboard(QWidget):
         else:
             self.gpu_card.update_value(0, "Not available", "#7f8c8d")
 
-        self.disk_card.update_value(disk_pct, disk.get("partitions", [{}])[0].get("mountpoint", ""), COLOR_DISK)
+        partitions = disk.get("partitions", [])
+        mountpoint = partitions[0].get("mountpoint", "") if partitions else "C:\\"
+        self.disk_card.update_value(disk_pct, mountpoint, COLOR_DISK)
 
         # Графики
         self.cpu_chart.add_point(cpu_pct)

@@ -8,13 +8,9 @@ import pytest
 
 
 @pytest.fixture
-def storage_db():
-    db = os.path.join(tempfile.gettempdir(), "test_storage.db")
-    if os.path.exists(db):
-        os.unlink(db)
+def storage_db(tmp_path):
+    db = str(tmp_path / "test_storage.db")
     yield db
-    if os.path.exists(db):
-        os.unlink(db)
 
 
 # ===================== storage: system_stats =====================
@@ -264,9 +260,9 @@ def test_get_table_stats(storage_db):
 def test_get_db_size(storage_db):
     from data.storage import Storage
     s = Storage(storage_db)
+    s.close()
     size = s.get_db_size()
     assert size > 0
-    s.close()
 
 
 def test_vacuum(storage_db):

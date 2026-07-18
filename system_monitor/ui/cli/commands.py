@@ -14,6 +14,7 @@ class Commands:
     @staticmethod
     def status() -> None:
         monitor = SystemMonitor()
+        monitor.wait_for_first_collection(timeout=5.0)
         snapshot = monitor.get_snapshot()
 
         print(f"CPU:    {format_percent(snapshot.cpu.percent_total)} "

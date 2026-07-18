@@ -114,7 +114,7 @@ class Storage:
         self._lock = threading.Lock()
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
 
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
@@ -129,64 +129,84 @@ class Storage:
 
     def _init_schema(self) -> None:
         """Создаёт таблицы и индексы."""
-        self._conn.executescript(_SCHEMA_SQL)
+        cur = self._conn.cursor()
+        try:
+            for stmt in _SCHEMA_SQL.split(";"):
+                stmt = stmt.strip()
+                if stmt:
+                    cur.execute(stmt)
+        finally:
+            cur.close()
         self._conn.commit()
 
     def _migrate(self) -> None:
         """Выполняет миграции схемы до текущей версии."""
+        cur = self._conn.cursor()
         try:
-            row = self._conn.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
-            current = row["version"] if row else 0
-        except sqlite3.OperationalError:
-            current = 0
-            self._conn.execute("INSERT OR IGNORE INTO schema_version (version) VALUES (0)")
-            self._conn.commit()
+            try:
+                row = cur.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
+                current = row["version"] if row else 0
+            except sqlite3.OperationalError:
+                current = 0
+                cur.execute("INSERT OR IGNORE INTO schema_version (version) VALUES (0)")
 
-        if current < 1:
-            self._migrate_v1()
-        if current < 2:
-            self._migrate_v2()
+            if current < 1:
+                self._migrate_v1()
+            if current < 2:
+                self._migrate_v2()
 
-        self._conn.execute("DELETE FROM schema_version")
-        self._conn.execute("INSERT INTO schema_version (version) VALUES (?)", (CURRENT_SCHEMA_VERSION,))
+            cur.execute("DELETE FROM schema_version")
+            cur.execute("INSERT INTO schema_version (version) VALUES (?)", (CURRENT_SCHEMA_VERSION,))
+        finally:
+            cur.close()
         self._conn.commit()
         logger.info("Схема обновлена до версии %d", CURRENT_SCHEMA_VERSION)
 
     def _migrate_v1(self) -> None:
         """Миграция v1: добавление индексов."""
         logger.info("Миграция v1: индексы")
-        self._conn.executescript("""
-            CREATE INDEX IF NOT EXISTS idx_stats_timestamp ON system_stats(timestamp);
-            CREATE INDEX IF NOT EXISTS idx_processes_timestamp ON process_snapshots(timestamp);
-            CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_log(timestamp);
-        """)
+        cur = self._conn.cursor()
+        try:
+            for stmt in (
+                "CREATE INDEX IF NOT EXISTS idx_stats_timestamp ON system_stats(timestamp)",
+                "CREATE INDEX IF NOT EXISTS idx_processes_timestamp ON process_snapshots(timestamp)",
+                "CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_log(timestamp)",
+            ):
+                cur.execute(stmt)
+        finally:
+            cur.close()
 
     def _migrate_v2(self) -> None:
         """Миграция v2: добавление users/audit_log если нет."""
         logger.info("Миграция v2: users + audit_log")
-        self._conn.executescript("""
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL,
-                is_active INTEGER NOT NULL DEFAULT 1,
-                failed_attempts INTEGER NOT NULL DEFAULT 0,
-                locked_until TEXT,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS audit_log (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp TEXT NOT NULL,
-                user_id INTEGER,
-                username TEXT DEFAULT 'system',
-                action TEXT NOT NULL,
-                details TEXT DEFAULT '',
-                ip_address TEXT DEFAULT ''
-            );
-            CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
-            CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_log(user_id);
-        """)
+        cur = self._conn.cursor()
+        try:
+            for stmt in (
+                """CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT UNIQUE NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    failed_attempts INTEGER NOT NULL DEFAULT 0,
+                    locked_until TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )""",
+                """CREATE TABLE IF NOT EXISTS audit_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    user_id INTEGER,
+                    username TEXT DEFAULT 'system',
+                    action TEXT NOT NULL,
+                    details TEXT DEFAULT '',
+                    ip_address TEXT DEFAULT ''
+                )""",
+                "CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)",
+                "CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_log(user_id)",
+            ):
+                cur.execute(stmt)
+        finally:
+            cur.close()
 
     @contextmanager
     def _cursor(self) -> Generator[sqlite3.Cursor, None, None]:
@@ -195,10 +215,10 @@ class Storage:
             cursor = self._conn.cursor()
             try:
                 yield cursor
-                self._conn.commit()
             except Exception:
-                self._conn.rollback()
                 raise
+            finally:
+                cursor.close()
 
     # -----------------------------------------------------------------------
     # system_stats
@@ -243,6 +263,8 @@ class Storage:
         Returns:
             Количество вставленных записей.
         """
+        if not processes:
+            return 0
         now = datetime.now(timezone.utc).isoformat()
         with self._cursor() as cur:
             cur.executemany(
@@ -537,17 +559,22 @@ class Storage:
 
     def create_indexes(self) -> None:
         """Создаёт индексы (вызывается при первом запуске)."""
-        self._conn.executescript("""
-            CREATE INDEX IF NOT EXISTS idx_stats_timestamp ON system_stats(timestamp);
-            CREATE INDEX IF NOT EXISTS idx_stats_cpu ON system_stats(cpu_usage);
-            CREATE INDEX IF NOT EXISTS idx_processes_timestamp ON process_snapshots(timestamp);
-            CREATE INDEX IF NOT EXISTS idx_processes_pid ON process_snapshots(pid);
-            CREATE INDEX IF NOT EXISTS idx_processes_name ON process_snapshots(name);
-            CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
-            CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_log(timestamp);
-            CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_log(user_id);
-            CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log(action);
-        """)
+        cur = self._conn.cursor()
+        try:
+            for stmt in (
+                "CREATE INDEX IF NOT EXISTS idx_stats_timestamp ON system_stats(timestamp)",
+                "CREATE INDEX IF NOT EXISTS idx_stats_cpu ON system_stats(cpu_usage)",
+                "CREATE INDEX IF NOT EXISTS idx_processes_timestamp ON process_snapshots(timestamp)",
+                "CREATE INDEX IF NOT EXISTS idx_processes_pid ON process_snapshots(pid)",
+                "CREATE INDEX IF NOT EXISTS idx_processes_name ON process_snapshots(name)",
+                "CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)",
+                "CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_log(timestamp)",
+                "CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_log(user_id)",
+                "CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log(action)",
+            ):
+                cur.execute(stmt)
+        finally:
+            cur.close()
         self._conn.commit()
         logger.debug("Индексы созданы")
 
@@ -563,9 +590,17 @@ class Storage:
         return result
 
     def get_db_size(self) -> int:
-        """Возвращает размер БД в байтах."""
+        """Возвращает размер БД в байтах (включая WAL и SHM файлы)."""
         try:
-            return Path(self._db_path).stat().st_size
+            p = Path(self._db_path)
+            if not p.exists():
+                return 0
+            size = p.stat().st_size
+            for suffix in ("-wal", "-shm"):
+                wp = p.with_suffix(p.suffix + suffix)
+                if wp.exists():
+                    size += wp.stat().st_size
+            return size
         except OSError:
             return 0
 
@@ -591,8 +626,17 @@ class Storage:
                 return []
 
     def vacuum(self) -> None:
-        """Оптимизирует БД."""
-        self._conn.execute("VACUUM")
+        """Оптимизирует БД (закрывает и переоткрывает соединение)."""
+        self._conn.close()
+        try:
+            conn = sqlite3.connect(self._db_path, isolation_level=None)
+            try:
+                conn.execute("VACUUM")
+            finally:
+                conn.close()
+        finally:
+            self._conn = sqlite3.connect(self._db_path, check_same_thread=False, isolation_level=None)
+            self._conn.row_factory = sqlite3.Row
         logger.debug("VACUUM выполнен")
 
     def close(self) -> None:

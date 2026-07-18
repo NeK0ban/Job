@@ -109,7 +109,7 @@ class Authenticator:
     def __init__(self, db_path: str = "./data/auth.db") -> None:
         self._db_path = db_path
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(db_path, check_same_thread=False, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._init_schema()
@@ -117,8 +117,9 @@ class Authenticator:
 
     def _init_schema(self) -> None:
         """Создаёт таблицы users и sessions если их нет."""
-        self._conn.executescript("""
-            CREATE TABLE IF NOT EXISTS users (
+        cur = self._conn.cursor()
+        try:
+            cur.execute("""CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT UNIQUE NOT NULL,
                 password_hash TEXT NOT NULL,
@@ -127,9 +128,8 @@ class Authenticator:
                 locked_until TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS sessions (
+            )""")
+            cur.execute("""CREATE TABLE IF NOT EXISTS sessions (
                 token TEXT PRIMARY KEY,
                 user_id INTEGER NOT NULL,
                 username TEXT NOT NULL,
@@ -137,13 +137,12 @@ class Authenticator:
                 expires_at TEXT NOT NULL,
                 is_active INTEGER NOT NULL DEFAULT 1,
                 FOREIGN KEY (user_id) REFERENCES users(id)
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
-            CREATE INDEX IF NOT EXISTS idx_sessions_active ON sessions(is_active);
-            CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
-        """)
-        self._conn.commit()
+            )""")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_active ON sessions(is_active)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)")
+        finally:
+            cur.close()
 
     # -----------------------------------------------------------------------
     # Валидация
@@ -256,7 +255,7 @@ class Authenticator:
                VALUES (?, ?, 1, 0, NULL, ?, ?)""",
             (username, password_hash, now, now),
         )
-        self._conn.commit()
+        pass
 
         logger.info("Пользователь '%s' зарегистрирован (id=%d)", username, cursor.lastrowid)
         return True
@@ -313,7 +312,7 @@ class Authenticator:
                 "UPDATE users SET locked_until = NULL, failed_attempts = 0, updated_at = ? WHERE id = ?",
                 (now, user_id),
             )
-            self._conn.commit()
+            pass
             failed_attempts = 0
 
         # Проверка пароля
@@ -328,7 +327,7 @@ class Authenticator:
                        WHERE id = ?""",
                     (failed_attempts, new_locked, now, user_id),
                 )
-                self._conn.commit()
+                pass
                 logger.warning("Аккаунт '%s' заблокирован (3 неудачные попытки)", username)
                 raise AccountLockedError(
                     f"Аккаунт '{username}' заблокирован на {LOCKOUT_MINUTES} минут"
@@ -338,7 +337,7 @@ class Authenticator:
                     "UPDATE users SET failed_attempts = ?, updated_at = ? WHERE id = ?",
                     (failed_attempts, now, user_id),
                 )
-                self._conn.commit()
+                pass
                 raise InvalidCredentialsError(
                     f"Неверный пароль. Осталось попыток: {MAX_LOGIN_ATTEMPTS - failed_attempts}"
                 )
@@ -348,7 +347,7 @@ class Authenticator:
             "UPDATE users SET failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?",
             (now, user_id),
         )
-        self._conn.commit()
+        pass
 
         # Создание сессии
         user = User(
@@ -383,7 +382,7 @@ class Authenticator:
             "UPDATE sessions SET is_active = 0 WHERE token = ? AND is_active = 1",
             (token,),
         )
-        self._conn.commit()
+        pass
 
         if cursor.rowcount > 0:
             logger.info("Сессия деактивирована: %s...", token[:8])
@@ -451,13 +450,13 @@ class Authenticator:
             "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
             (new_hash, now, user.id),
         )
-        self._conn.commit()
+        pass
 
         # Инвалидация всех сессий пользователя
         self._conn.execute(
             "UPDATE sessions SET is_active = 0 WHERE user_id = ?", (user.id,)
         )
-        self._conn.commit()
+        pass
 
         logger.info("Пароль пользователя '%s' изменён", username)
         return True
@@ -556,7 +555,7 @@ class Authenticator:
             "DELETE FROM sessions WHERE expires_at <= ? OR is_active = 0",
             (now,),
         )
-        self._conn.commit()
+        pass
         count = cursor.rowcount
         if count > 0:
             logger.debug("Очищено %d истёкших сессий", count)
@@ -600,7 +599,7 @@ class Authenticator:
                VALUES (?, ?, ?, ?, ?, 1)""",
             (token, user.id, user.username, now.isoformat(), expires.isoformat()),
         )
-        self._conn.commit()
+        pass
 
         logger.debug("Сессия создана для '%s', expires: %s", user.username, expires.isoformat())
         return token
@@ -613,7 +612,7 @@ class Authenticator:
                WHERE username = ?""",
             (self._now(), username),
         )
-        self._conn.commit()
+        pass
 
     def _reset_failed_attempts_db(self, username: str) -> bool:
         """Сбрасывает счётчик неудачных попыток (внутренний)."""
@@ -623,7 +622,7 @@ class Authenticator:
                WHERE username = ? AND (failed_attempts > 0 OR locked_until IS NOT NULL)""",
             (self._now(), username),
         )
-        self._conn.commit()
+        pass
         return cursor.rowcount > 0
 
     def _lock_account(self, username: str) -> None:
@@ -637,7 +636,7 @@ class Authenticator:
                WHERE username = ?""",
             (locked_until, self._now(), username),
         )
-        self._conn.commit()
+        pass
         logger.warning("Аккаунт '%s' заблокирован до %s", username, locked_until)
 
     def _unlock_account(self, username: str) -> None:
@@ -648,7 +647,7 @@ class Authenticator:
                WHERE username = ?""",
             (self._now(), username),
         )
-        self._conn.commit()
+        pass
         logger.info("Аккаунт '%s' разблокирован", username)
 
     # -----------------------------------------------------------------------

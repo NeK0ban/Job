@@ -1,16 +1,15 @@
 """Главное окно приложения System Monitor.
 
-Оптимизированная версия:
-- get_snapshot() вызывается 1 раз — все данные уже в кэше
-- check_thresholds() использует кэш — 0ms
-- process_table обновляется каждые 3 цикла (не каждый)
-- Импорт datetime вынесен наверх
+Многопоточная архитектура:
+- DataCollector собирает данные в фоновом потоке
+- QTimer читает из thread-safe хранилища — 0ms блокировки GUI
+- GUI никогда не вызывает psutil
 """
 
 from __future__ import annotations
 
 import logging
-import sys
+import time
 from datetime import datetime
 from typing import Optional
 
@@ -18,10 +17,7 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QCloseEvent, QIcon, QKeySequence, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
-    QComboBox,
-    QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMainWindow,
     QMenu,
     QPlainTextEdit,
@@ -32,7 +28,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from core import SystemMonitor
+from core.collector import DataCollector
+from core.system_monitor import SystemMonitor
 from .dashboard import Dashboard
 from .process_table import ProcessTable
 from .system_stats import SystemStats
@@ -49,14 +46,19 @@ class MainWindow(QMainWindow):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
 
-        self._monitor = SystemMonitor()
+        # Фоновый сборщик — запускается сразу
+        self._collector = DataCollector(interval_ms=1000)
+        self._collector.start()
+
+        # SystemMonitor — оборачивает collector
+        self._monitor = SystemMonitor(collector=self._collector)
 
         self.setWindowTitle("System Monitor v0.1.0")
         self.setMinimumSize(1100, 700)
         self.resize(1200, 750)
 
-        # Таймер обновления (до _setup_menu)
-        self._refresh_interval_ms = 2000
+        # Таймер GUI — читает данные каждые 250ms (не собирает!)
+        self._gui_refresh_ms = 250
         self._refresh_counter = 0
 
         self._setup_ui()
@@ -65,12 +67,12 @@ class MainWindow(QMainWindow):
         self._setup_tray()
         self._setup_shortcuts()
 
-        # Таймер
+        # Таймер GUI — только чтение из thread-safe хранилища
         self._timer = QTimer(self)
-        self._timer.timeout.connect(self._refresh_data)
-        self._timer.start(self._refresh_interval_ms)
+        self._timer.timeout.connect(self._refresh_gui)
+        self._timer.start(self._gui_refresh_ms)
 
-        self._refresh_data()
+        self._refresh_gui()
         logger.info("Главное окно инициализировано")
 
     def _setup_ui(self) -> None:
@@ -92,23 +94,24 @@ class MainWindow(QMainWindow):
         self.system_stats = SystemStats(self._monitor)
         self.tabs.addTab(self.system_stats, "System Info")
 
+        # Settings
         self.settings_widget = QWidget()
         self.settings_layout = QVBoxLayout(self.settings_widget)
-        settings_label = QLabel("Настройки доступны через меню: Settings - Preferences")
+        settings_label = QLabel("Settings available via menu: Settings - Preferences")
         settings_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.settings_layout.addWidget(settings_label)
         self.tabs.addTab(self.settings_widget, "Settings")
 
-        # Вкладка ошибок (временная)
+        # Errors (временная вкладка)
         self.errors_widget = QWidget()
         self.errors_layout = QVBoxLayout(self.errors_widget)
+        self.errors_title = QLabel("System Errors (temporary tab)")
+        self.errors_title.setStyleSheet("color: #f39c12; font-weight: bold; padding: 4px;")
         self.errors_log = QPlainTextEdit()
         self.errors_log.setReadOnly(True)
         self.errors_log.setMaximumBlockCount(500)
         self.errors_log.setStyleSheet("background-color: #1e1e1e; color: #d4d4d4; font-family: Consolas, monospace;")
-        self.errors_clear_btn = QLabel("Ошибки системы (временная вкладка)")
-        self.errors_clear_btn.setStyleSheet("color: #f39c12; font-weight: bold; padding: 4px;")
-        self.errors_layout.addWidget(self.errors_clear_btn)
+        self.errors_layout.addWidget(self.errors_title)
         self.errors_layout.addWidget(self.errors_log)
         self.tabs.addTab(self.errors_widget, "Errors")
 
@@ -126,16 +129,16 @@ class MainWindow(QMainWindow):
         view_menu = menubar.addMenu("&View")
         refresh_action = QAction("&Refresh Now", self)
         refresh_action.setShortcut(QKeySequence("F5"))
-        refresh_action.triggered.connect(self._refresh_data)
+        refresh_action.triggered.connect(self._refresh_gui)
         view_menu.addAction(refresh_action)
 
         view_menu.addSeparator()
 
         interval_menu = view_menu.addMenu("&Refresh Interval")
-        for ms, label in [(1000, "1 sec"), (2000, "2 sec"), (5000, "5 sec"), (10000, "10 sec")]:
+        for ms, label in [(250, "250ms"), (500, "500ms"), (1000, "1 sec"), (2000, "2 sec")]:
             action = QAction(label, self)
             action.setCheckable(True)
-            action.setChecked(ms == self._refresh_interval_ms)
+            action.setChecked(ms == self._gui_refresh_ms)
             action.triggered.connect(lambda checked, m=ms: self._set_refresh_interval(m))
             interval_menu.addAction(action)
 
@@ -185,15 +188,16 @@ class MainWindow(QMainWindow):
     def _setup_shortcuts(self) -> None:
         pass
 
-    def _refresh_data(self) -> None:
-        """Обновляет данные на всех вкладках.
+    def _refresh_gui(self) -> None:
+        """Чтение данных из thread-safe хранилища — <1ms.
 
-        Оптимизация:
-        - Все данные берутся из кэша (0ms)
-        - process_table обновляется каждые 3 цикла
+        Фоновый поток (DataCollector) собирает данные независимо.
+        GUI только читает результат.
         """
         try:
-            # Все данные из кэша — мгновенно
+            t0 = time.monotonic()
+
+            # Все чтения — <1ms (thread-safe lock)
             cpu = self._monitor.get_cpu_usage()
             ram = self._monitor.get_ram_usage()
             gpu = self._monitor.get_gpu_usage()
@@ -215,9 +219,9 @@ class MainWindow(QMainWindow):
             self.dashboard.update_data(data)
             self.system_stats.update_data(data)
 
-            # Process table — обновляется реже (каждые 3-й цикл)
+            # Process table — реже (каждые 6 циклов = ~1.5с)
             self._refresh_counter += 1
-            if self._refresh_counter >= 3:
+            if self._refresh_counter >= 6:
                 self._refresh_counter = 0
                 self.process_table.refresh()
 
@@ -233,7 +237,7 @@ class MainWindow(QMainWindow):
             else:
                 self.status_label.setText("System OK")
 
-            # Tray tooltip
+            # Tray
             if hasattr(self, "tray_icon"):
                 self.tray_icon.setToolTip(
                     f"CPU: {cpu.get('percent_total', 0):.0f}% | "
@@ -241,23 +245,20 @@ class MainWindow(QMainWindow):
                     f"Disk: {disk.get('percent', 0):.0f}%"
                 )
 
+            elapsed_ms = (time.monotonic() - t0) * 1000
+            self.errors_log.appendPlainText(f"[GUI] refresh: {elapsed_ms:.1f}ms")
+
             self.data_updated.emit(data)
 
         except Exception as e:
             logger.error("Ошибка обновления: %s", e)
             self.status_label.setText(f"Error: {e}")
-            self._log_error(str(e))
-
-    def _log_error(self, msg: str) -> None:
-        """Добавляет сообщение во вкладку ошибок."""
-        from datetime import datetime
-        ts = datetime.now().strftime("%H:%M:%S")
-        self.errors_log.appendPlainText(f"[{ts}] {msg}")
+            self.errors_log.appendPlainText(f"[ERROR] {e}")
 
     def _set_refresh_interval(self, ms: int) -> None:
-        self._refresh_interval_ms = ms
+        self._gui_refresh_ms = ms
         self._timer.start(ms)
-        logger.info("Интервал обновления: %d ms", ms)
+        logger.info("Интервал GUI: %d ms", ms)
 
     def _open_settings(self) -> None:
         dialog = SettingsDialog(self)
@@ -269,18 +270,17 @@ class MainWindow(QMainWindow):
             self,
             "About System Monitor",
             "<h3>System Monitor v0.1.0</h3>"
-            "<p>Professional system resource monitoring tool.</p>"
+            "<p>Multi-threaded system resource monitoring.</p>"
             "<ul>"
-            "<li>CPU, RAM, GPU, Disk, Network monitoring</li>"
-            "<li>Process management</li>"
-            "<li>Real-time charts</li>"
-            "<li>Alert system</li>"
+            "<li>Background data collector (1s interval)</li>"
+            "<li>GUI reads from thread-safe storage (<1ms)</li>"
+            "<li>Zero input lag</li>"
             "</ul>"
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self._timer.stop()
-        self._monitor.close()
+        self._collector.stop()
         if hasattr(self, "tray_icon"):
             self.tray_icon.hide()
         logger.info("Приложение закрыто")
